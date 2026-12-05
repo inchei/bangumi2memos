@@ -24,15 +24,15 @@ jobs:
     name: 同步 Bangumi 收藏到 Memos
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
       - name: 恢复增量状态（cache，不进仓库）
         id: restore
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: state.json
           key: bangumi2memos-state-${{ github.run_id }}
@@ -105,7 +105,7 @@ jobs:
 
       - name: 保存增量状态（cache）
         if: success()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: state.json
           key: bangumi2memos-state-${{ github.run_id }}
