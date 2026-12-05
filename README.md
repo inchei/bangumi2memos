@@ -27,7 +27,7 @@ memo 为纯文字，正文含条目名、完成态文案、短评和 Bangumi 链
 - memo 正文：`看过《阿基拉》：东京，燃烧；……` + 条目链接（默认 `https://bgm.tv/subject/5118`；
   链接域名可用 `--link-base` 换成其它镜像；`--neodb` 可将链接转为 NeoDB 链接，通过
   `GET {neodb_base}/api/catalog/fetch?url=https://bgm.tv/subject/{id}` 查询，命中则显示
-  `https://neodb.social/book/...` 等，202 等待 15 秒重试一次、429 指数退避，首次未完成则保留原链接并下次重试）
+  `https://neodb.social/book/...` 等；202 每隔 15 秒重试、最多等待 120 秒，仍未完成则保留原链接，不会回头更新已导入的 memo）
 - 每条 memo 以 `uid = bgm-{subject_id}` 幂等，重复运行不产生重复 memo
 - 时间用收藏的 `updated_at`（+08:00）写入 `createTime`/`created_ts`，保留原始时间
 - 标签 `--tag` 默认以 `#tag` 追加到正文并同时显式传入（API: `tags`，直写库: `payload.tags`，双写确保标签生效）；
@@ -50,7 +50,7 @@ python3 bangumi2memos.py --bangumi-username sai \
 
 ```sh
 python3 bangumi2memos.py --bangumi-username sai \
-    --api http://localhost:5230 --token 'AccessToken'
+    --api http://localhost:5230 --user ici --token 'AccessToken'
 ```
 
 ### 方式二：直写数据库
@@ -87,7 +87,7 @@ fork 本仓库，参考 [sync.yml](.github/workflows/sync.yml) 每 6 小时在 G
 | `BANGUMI_USERNAME` | Secret | Bangumi 用户名（必填） |
 | `MEMOS_API` | Secret | memos 地址，如 `https://memos.example.com`（必填） |
 | `MEMOS_PASSWORD` | Secret | memos 密码（memos ≥ 0.30） |
-| `MEMOS_USER` | Secret | memos 登录用户名（配合密码） |
+| `MEMOS_USER` | Secret | memos 用户名（密码登录或使用 Token 时均需填写） |
 | `MEMOS_TOKEN` | Secret | 或 memos < 0.30 的 Access Token（替代密码） |
 | `MEMOS_VISIBILITY` | Secret / Variable | memo 可见性：`private` / `protected` / `public`（可选，默认 `private`；可用 Variables，更语义化） |
 | `MEMOS_TAG` | Secret / Variable | 附加标签（可选，空 = 不加；如 `bangumi` 则默认正文追加 `#bangumi`，`--no-tag-in-content` 可关闭） |

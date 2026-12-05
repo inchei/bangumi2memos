@@ -69,7 +69,7 @@ jobs:
           fi
           args=(--bangumi-username "$BANGUMI_USERNAME" --api "$MEMOS_API")
           if [ -n "$MEMOS_TOKEN" ]; then
-            args+=(--token "$MEMOS_TOKEN")
+            args+=(--token "$MEMOS_TOKEN" --user "$MEMOS_USER")
           else
             args+=(--user "$MEMOS_USER" --password "$MEMOS_PASSWORD")
           fi
