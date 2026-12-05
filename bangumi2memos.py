@@ -8,8 +8,8 @@
 默认增量同步（状态文件记录最新 updated_at，提前停止处理更旧条目），--full 强制全量。
 
 两种写入方式：
-  1. API 模式（--api，memos 运行中）：memos >= 0.30 用 --password 登录换取短期 token，
-     < 0.30 用 --token（Access Token）；请求体带 createTime 保留 Bangumi 时间
+  1. API 模式（--api，memos 运行中）：调用 Memos API v2（/api），用 --password 登录
+     或直接用 --token（Access Token / PAT）；请求体带 createTime 保留 Bangumi 时间
   2. 直写数据库（--db）：直接插入 memo 表，保留时间
 
 NeoDB 转换（--neodb）：
@@ -160,13 +160,13 @@ def build_parser(cfg):
     p.add_argument("--neodb-base", dest="neodb_base", default=cfg["neodb_base"], help="NeoDB 实例地址（默认 https://neodb.social，需配合 --neodb 使用）")
     p.add_argument("--user-agent", dest="user_agent", default=cfg["user_agent"], help="请求 Bangumi 使用的 User-Agent")
     p.add_argument("--api", default=cfg["api"], help="Memos API 地址（设置则用 API 模式）")
-    p.add_argument("--token", default=cfg["token"], help="直接使用的 Bearer token（memos < 0.30 的 Access Token）")
-    p.add_argument("--password", default=cfg["password"], help="Memos 密码（memos >= 0.30 用于登录换取 token）")
+    p.add_argument("--token", default=cfg["token"], help="直接使用的 Bearer token（Access Token / PAT）")
+    p.add_argument("--password", default=cfg["password"], help="Memos 密码（用于登录换取短期 token）")
     p.add_argument("--db", default=cfg["db"], help="Memos sqlite 数据库路径（直写模式）")
     p.add_argument("--user", default=cfg["user"], help="Memos 用户名（直写模式必填；API 模式用于登录/过滤）")
     p.add_argument("--visibility", default=cfg["visibility"], help="memo 可见性：private/protected/public")
-    p.add_argument("--tag", default=cfg["tag"], help="附加标签（默认以 #tag 追加到正文并显式传入；--no-tag-in-content 后仅显式传入标签）")
-    p.add_argument("--tag-in-content", dest="tag_in_content", action=argparse.BooleanOptionalAction, default=cfg["tag_in_content"], help="是否将标签以 #tag 追加到正文（默认追加并显式传入；关闭后仅显式传入，正文不含 #tag，编辑 memo 会丢失标签）")
+    p.add_argument("--tag", default=cfg["tag"], help="附加标签（API 模式写入正文 #tag；直写库同时写入 payload.tags）")
+    p.add_argument("--tag-in-content", dest="tag_in_content", action=argparse.BooleanOptionalAction, default=cfg["tag_in_content"], help="是否将标签以 #tag 追加到正文（默认是；关闭后 API 模式不写标签，直写库仍写 payload.tags）")
     p.add_argument("--subject-types", dest="subject_types", type=parse_subject_types, default=cfg["subject_types"],
                    help="要导入的条目类型，逗号分隔：1书籍/2动画/3音乐/4游戏/6三次元（空=全部）")
     p.add_argument("--dry-run", dest="dry_run", action="store_true", default=cfg["dry_run"], help="只预览不写入")
@@ -443,16 +443,25 @@ class APIWriter:
     def close(self):
         pass
 
+    def _creator_filter(self):
+        user = (self.user or "").strip()
+        if not user:
+            return None
+        if not user.startswith("users/"):
+            user = "users/" + user
+        return "creator == {0}".format(json.dumps(user))
+
     def list_existing_uids(self):
         uids = set()
         page_token = ""
         while True:
             query = {"pageSize": "1000"}
-            if self.user:
-                query["filter"] = 'creator == "{0}"'.format(self.user)
+            creator_filter = self._creator_filter()
+            if creator_filter:
+                query["filter"] = creator_filter
             if page_token:
                 query["pageToken"] = page_token
-            code, body = self._request("GET", "/api/v1/memos", query)
+            code, body = self._request("GET", "/api/memos", query)
             if code != 200:
                 raise RuntimeError("memos 列表请求失败（HTTP {0}）：{1}".format(code, truncate(body.decode("utf-8", "replace"), 200)))
             out = json.loads(body.decode("utf-8"))
@@ -470,11 +479,12 @@ class APIWriter:
         page_token = ""
         while True:
             query = {"pageSize": "1000"}
-            if self.user:
-                query["filter"] = 'creator == "{0}"'.format(self.user)
+            creator_filter = self._creator_filter()
+            if creator_filter:
+                query["filter"] = creator_filter
             if page_token:
                 query["pageToken"] = page_token
-            code, body = self._request("GET", "/api/v1/memos", query)
+            code, body = self._request("GET", "/api/memos", query)
             if code != 200:
                 raise RuntimeError("memos 列表请求失败（HTTP {0}）：{1}".format(code, truncate(body.decode("utf-8", "replace"), 200)))
             out = json.loads(body.decode("utf-8"))
@@ -493,10 +503,10 @@ class APIWriter:
     def update(self, uid, content, visibility, tag, tag_in_content=True):
         if tag and tag_in_content:
             content += "\n#" + tag
-        payload = {"content": content, "visibility": visibility}
-        if tag:
-            payload["tags"] = [tag]
-        code, body = self._request("PATCH", "/api/v1/memos/" + urllib.parse.quote(uid, safe=""), payload)
+        payload = {"name": "memos/" + uid, "content": content, "visibility": visibility}
+        code, body = self._request(
+            "PATCH", "/api/memos/" + urllib.parse.quote(uid, safe=""),
+            {"updateMask": "content,visibility"}, payload)
         if code in (200, 204):
             return True
         raise RuntimeError("更新 memo 失败：HTTP {0}：{1}".format(code, truncate(body.decode("utf-8", "replace"), 200)))
@@ -505,11 +515,9 @@ class APIWriter:
         if tag and tag_in_content:
             content += "\n#" + tag
         payload = {"content": content, "visibility": visibility}
-        if tag:
-            payload["tags"] = [tag]
         if create_time:
             payload["createTime"] = create_time
-        code, body = self._request("POST", "/api/v1/memos", {"memoId": uid}, payload)
+        code, body = self._request("POST", "/api/memos", {"memoId": uid}, payload)
         if code == 200:
             return True
         api_code = None
@@ -522,14 +530,14 @@ class APIWriter:
         raise RuntimeError("创建 memo 失败：HTTP {0}：{1}".format(code, truncate(body.decode("utf-8", "replace"), 200)))
 
     def delete(self, uid):
-        code, body = self._request("DELETE", "/api/v1/memos/" + urllib.parse.quote(uid, safe=""))
+        code, body = self._request("DELETE", "/api/memos/" + urllib.parse.quote(uid, safe=""))
         if code in (200, 404):
             return
         raise RuntimeError("删除 memo 失败：HTTP {0}：{1}".format(code, truncate(body.decode("utf-8", "replace"), 200)))
 
 
 def sign_in(base, username, password, timeout):
-    url = base.rstrip("/") + "/api/v1/auth/signin"
+    url = base.rstrip("/") + "/api/auth/signin"
     payload = json.dumps({"password_credentials": {"username": username, "password": password}}).encode("utf-8")
     code, body = http_req(url, method="POST", data=payload,
                           headers={"Content-Type": "application/json"}, timeout=timeout)
@@ -620,7 +628,9 @@ def open_writer(cfg, timeout):
         elif cfg["password"] and cfg["user"]:
             writer = sign_in(cfg["api"], cfg["user"], cfg["password"], timeout)
         else:
-            raise RuntimeError("API 模式需要 --token，或 --user 与 --password（memos >= 0.30）")
+            raise RuntimeError("API 模式需要 --token，或 --user 与 --password")
+        if cfg.get("tag") and not cfg.get("tag_in_content", True):
+            print("提示：Memos API 的标签从正文提取，API 模式下 --no-tag-in-content 不会写入标签")
         writer.set_timeout(timeout)
         if cfg.get("neodb"):
             existing = writer.list_existing_contents()

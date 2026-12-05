@@ -8,8 +8,8 @@
 支持两种写入模式：
 
 - **API 模式**（`--api`，memos 运行中）：memos ≥ 0.30 用 `--user`+`--password`
-  调用 `/api/v1/auth/signin` 换取短期 token；memos < 0.30 用 `--token`（Access Token）。
-  `POST /api/v1/memos?memoId={uid}` 设置 uid 且幂等；请求体 `createTime` 保留 Bangumi 时间。
+  调用 `/api/auth/signin` 换取短期 token；memos < 0.30 用 `--token`（Access Token）。
+  `POST /api/memos?memoId={uid}` 设置 uid 且幂等；请求体 `createTime` 保留 Bangumi 时间。
 - **直写数据库**（`--db`）：直接插入 memos sqlite `memo` 表。
 
 单文件、纯 Python 标准库实现（`urllib` / `tomllib` / `sqlite3`），无第三方依赖，
@@ -49,7 +49,7 @@ Python ≥ 3.11（`tomllib` 3.11 才进入标准库）。不需要任何工具�
 - 过滤：`comment` 空白则跳过；`uid = bgm-{subject_id}` 幂等（uid 已存在则跳过）
 - 输出：默认只打印进度与汇总，`--verbose` 才逐条输出创建的 memo；`--dry-run` 始终打印预览内容
 - 卸载：`--delete` 删除 uid 以 `bgm-` 开头的 memo 并重置状态文件（不访问 Bangumi，只需 memos 连接参数；
-  API 模式 `DELETE /api/v1/memos/{uid}`，404 视为成功；直写库按 `uid + creator_id` 删除）
+  API 模式 `DELETE /api/memos/{uid}`，404 视为成功；直写库按 `uid + creator_id` 删除）
 - 增量：`state.json` 记 `last_updated_ts`（epoch 秒）；列表按 updated_at 降序，
   遇到 `ts <= 水印` 即 `break`（后续更旧）；`--full` 或首次运行（水印为 0）走全量；
   `--dry-run` 不读/写 memos，也不保存状态；GitHub Actions 模式的 `state.json` 走 cache 不进仓库，
